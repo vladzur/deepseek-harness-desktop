@@ -56,8 +56,10 @@ npx @deepseek-ai/dsh web --no-open --host 127.0.0.1 --port 0
   CLI. El servidor corre con tu usuario y tu entorno; solo el renderer de la
   ventana está aislado.
 - **Instancia única**: abrir de nuevo enfoca la ventana existente.
-- **Cierre limpio**: al cerrar la ventana se detiene el servidor; no quedan
-  procesos huérfanos.
+- **Cierre a la bandeja**: cerrar la ventana la oculta; el servidor y las tareas
+  siguen en marcha.
+- **Cierre limpio**: «Cerrar DeepSeek Harness» en la bandeja (o `--stop`) detiene
+  el servidor y no deja procesos huérfanos.
 - **Instalación de usuario**: `~/.local`, `~/.config` y `~/.local/share`, sin
   `sudo`.
 - **Un único archivo ejecutable** para instalar, generado desde las fuentes de
@@ -76,7 +78,7 @@ Acceso del menú (.desktop)
 dsh-desktop (bash)  ── resuelve Node/npx, PATH, workspace y DSH_HOME
         │
         ▼
-Electron (ventana)  ── splash, captura la URL autenticada, carga la UI
+Electron (ventana + bandeja)  ── splash, captura la URL autenticada, carga la UI
         │
         ▼
 Servidor DSH real (npx … web) ── perfil web, sesiones, herramientas, plugins
@@ -90,10 +92,14 @@ Servidor DSH real (npx … web) ── perfil web, sesiones, herramientas, plugi
   no se escribe en disco.
 - La ventana se abre en una partición persistente de Electron para conservar
   cookies y almacenamiento local de la UI.
+- Cerrar la ventana la oculta en la bandeja; el servidor y el renderer siguen
+  activos para no interrumpir las tareas en curso.
 
 ## Requisitos
 
 - Linux con GNOME 40+ (probado en Pop!_OS 24.04 / GNOME 46, X11).
+- Extensión AppIndicator/StatusNotifier en GNOME para el icono de la bandeja
+  (habitual en Pop!_OS y Ubuntu).
 - **Node.js 24.9 o superior** con `npx` (por ejemplo instalado con nvm).
 - Conexión a Internet la primera vez: Electron ocupa unos 300 MB y, si no está
   en caché, `npx` descarga el paquete de DSH.
@@ -152,11 +158,11 @@ DSH_DESKTOP_ELECTRON=/ruta/a/electron dsh-desktop
 
 | Comando | Qué hace |
 |---|---|
-| `dsh-desktop` | Abre la aplicación. Si ya está abierta, enfoca la ventana. |
+| `dsh-desktop` | Abre la aplicación. Si la ventana está oculta en la bandeja, la muestra; si ya está abierta, la enfoca. |
 | `dsh-desktop --install` | Instala o actualiza accesos, icono y runtime. |
 | `dsh-desktop --install --no-runtime` | Instala sin descargar Electron. |
 | `dsh-desktop --status` | Muestra la instancia, el puerto y el workspace. |
-| `dsh-desktop --stop` | Cierra la ventana y detiene el servidor. |
+| `dsh-desktop --stop` | Detiene la aplicación (aunque esté oculta en la bandeja) y el servidor. |
 | `dsh-desktop --doctor` | Diagnóstico de Node, Electron, display, acceso y puerto. |
 | `dsh-desktop --logs [-f]` | Muestra o sigue los registros. |
 | `dsh-desktop --no-window` | Servidor en primer plano, como `npx` (útil por SSH). |
@@ -203,6 +209,8 @@ si necesitas herramientas propias (rbenv, guix, etc.), añádelas en
   navegador del sistema y visor de PDF de Chromium.
 - `--debug` abre DevTools para depurar plugins.
 - Zoom, pantalla completa y atajos de edición en el menú (Alt para mostrarlo).
+- Cerrar la ventana la oculta en la bandeja y mantiene las tareas; el menú de la
+  bandeja permite mostrarla o cerrar la aplicación.
 
 La única diferencia es la ventana: el renderer no tiene Node, pero quien tiene
 acceso al sistema es el servidor, exactamente igual que con `npx`.
@@ -211,9 +219,12 @@ acceso al sistema es el servidor, exactamente igual que con `npx`.
 
 - **Una instancia por usuario**: la segunda apertura enfoca la ventana existente;
   no se crea un segundo servidor.
-- **Cerrar la ventana detiene el servidor**. Si usas tareas programadas,
-  recordatorios o trabajos en segundo plano, mantén la ventana abierta (es el
-  equivalente a cerrar la terminal donde corre `npx`).
+- **Cerrar la ventana no detiene el servidor**: la oculta en la bandeja. Para
+  terminar la aplicación y el servidor usa «Cerrar DeepSeek Harness» en el menú
+  de la bandeja o `dsh-desktop --stop`.
+- **El icono de la bandeja necesita un host StatusNotifier/AppIndicator**. En
+  GNOME, activa la extensión AppIndicator. Si el icono no aparece, vuelve a abrir
+  la aplicación para restaurar la ventana o usa `dsh-desktop --stop`.
 - El `DSH_HOME` es compartido con otras ejecuciones de DSH. Si tienes un
   `dsh web` en una terminal, evita abrir **la misma sesión** en ambos hosts a la
   vez: cada sesión tiene un lock de escritura por proceso. `--doctor` avisa si
@@ -240,6 +251,7 @@ acceso al sistema es el servidor, exactamente igual que con `npx`.
 │   │   └── dsh-desktop.in      # plantilla bash; aquí va la lógica del lanzador
 │   └── electron/
 │       ├── main.js             # proceso principal de Electron
+│       ├── tray.js             # política de cierre y menú de la bandeja
 │       ├── splash.html         # pantalla de inicio
 │       └── package.json        # manifiesto de la app Electron
 ├── assets/
@@ -248,7 +260,8 @@ acceso al sistema es el servidor, exactamente igual que con `npx`.
 │   ├── build.mjs               # embebe src/ + assets/ en ./dsh-desktop
 │   └── check.mjs               # comprobaciones estáticas (CI)
 ├── tests/
-│   └── smoke.sh                # prueba de humo opcional con DSH real
+│   ├── smoke.sh                # prueba de humo opcional con DSH real
+│   └── tray.test.js            # pruebas unitarias de la bandeja
 ├── .github/workflows/ci.yml    # build reproducible + checks
 ├── CONTRIBUTING.md
 ├── LICENSE
@@ -313,11 +326,13 @@ Notas de desarrollo:
 | Comando | Qué hace | Requiere |
 |---|---|---|
 | `npm run check` | Build al día, `bash -n`, `node --check`, JSON, icono. | Node |
+| `npm run test:unit` | Pruebas unitarias de la política de cierre y del menú de la bandeja. | Node |
+| `npm test` | `test:unit` + `check`. | Node |
 | `npm run smoke` | Arranca DSH real con `DSH_HOME` temporal y verifica 401 → 303 → 200. | Node, npx, red o caché, curl |
-| Manual | Abrir la ventana, copiar, adjuntar archivo, descargar, enlace externo, PDF. | Entorno gráfico |
+| Manual | Abrir la ventana, copiar, adjuntar archivo, descargar, enlace externo, PDF y bandeja. | Entorno gráfico |
 
 La prueba de humo **no** toca tu `~/.dsh`: usa un directorio temporal y un puerto
-libre. La integración continua ejecuta solo `check` (sin red ni GUI).
+libre. La integración continua ejecuta `test:unit` y `check` (sin red ni GUI).
 
 Checklist manual antes de una release:
 
@@ -326,19 +341,22 @@ Checklist manual antes de una release:
    sesión.
 3. Abrir un enlace externo (debe ir al navegador del sistema).
 4. Previsualizar un PDF y un documento Office.
-5. Cerrar la ventana y comprobar que no quedan procesos:
-   `./dsh-desktop --status`.
-6. Abrir dos veces seguidas: debe enfocar la misma ventana.
-7. `./dsh-desktop --doctor` sin avisos críticos.
-8. Probar en X11 y, si es posible, en Wayland.
+5. Cerrar la ventana: debe ocultarse en la bandeja y `./dsh-desktop --status`
+   debe seguir mostrando la instancia viva.
+6. Abrir el menú de la bandeja: «Mostrar ventana» debe restaurarla y
+   «Cerrar DeepSeek Harness» debe detener todo sin dejar procesos.
+7. Abrir dos veces seguidas: debe enfocar la misma ventana (aunque esté oculta).
+8. `./dsh-desktop --doctor` sin avisos críticos.
+9. Probar en X11 y, si es posible, en Wayland.
 
 ### Cómo funciona el build
 
-`src/launcher/dsh-desktop.in` es el lanzador completo con cuatro marcadores:
+`src/launcher/dsh-desktop.in` es el lanzador completo con cinco marcadores:
 
 | Marcador | Se reemplaza por |
 |---|---|
 | `@@DSH_MAIN_JS@@` | `src/electron/main.js` |
+| `@@DSH_TRAY_JS@@` | `src/electron/tray.js` |
 | `@@DSH_SPLASH_HTML@@` | `src/electron/splash.html` |
 | `@@DSH_PACKAGE_JSON@@` | `src/electron/package.json` |
 | `@@ICON_BASE64@@` | `assets/icon-192.png` en base64 |
@@ -351,11 +369,11 @@ contenidos a `~/.local/share/deepseek-harness/app/<versión>/` y el icono a
 
 `PAYLOAD_VERSION` en `src/launcher/dsh-desktop.in` decide si `--install`
 vuelve a extraer el payload. **Debes incrementarlo cada vez que cambies
-`main.js`, `splash.html`, `package.json` o el icono**, aunque no cambies la
-versión del lanzador:
+`main.js`, `tray.js`, `splash.html`, `package.json` o el icono**, aunque no
+cambies la versión del lanzador:
 
 ```bash
-PAYLOAD_VERSION="2"   # súbelo a 3, 4, ... al tocar el payload
+PAYLOAD_VERSION="3"   # súbelo a 4, 5, ... al tocar el payload
 ```
 
 Si no lo haces, una instalación existente conservará el payload antiguo. El
@@ -366,7 +384,7 @@ build no lo modifica automáticamente.
 - UTF-8, finales de línea LF, indentación de 2 espacios.
 - Bash: `set -euo pipefail`, funciones pequeñas, comillas en expansiones,
   mensajes en español.
-- JavaScript: CommonJS en `main.js` (Electron), ESM en `scripts/`.
+- JavaScript: CommonJS en `main.js` y `tray.js` (Electron), ESM en `scripts/`.
 - Sin dependencias nuevas si se pueden evitar con la biblioteca estándar.
 - Mantén el contrato de un solo archivo instalable y la compatibilidad con
   GNOME 40+/Node 24.9+.
@@ -376,7 +394,7 @@ build no lo modifica automáticamente.
 
 1. Cambia `SCRIPT_VERSION` en `src/launcher/dsh-desktop.in` (semver).
 2. Si tocaste el payload, incrementa `PAYLOAD_VERSION`.
-3. `npm run check && npm run smoke`.
+3. `npm run test:unit && npm run check && npm run smoke`.
 4. `npm run build` y commitea `dsh-desktop`.
 5. `git tag vX.Y.Z && git push --tags`.
 6. Verifica que el badge de CI esté en verde.
@@ -420,6 +438,10 @@ terminal para poblarla.
 
 **El icono o la ventana no se asocian en Wayland** — usa
 `DSH_DESKTOP_OZONE=x11`.
+
+**No aparece el icono de la bandeja** — en GNOME activa la extensión
+AppIndicator/StatusNotifier. Mientras tanto, vuelve a abrir DeepSeek Harness para
+restaurar la ventana y usa `dsh-desktop --stop` para cerrar la aplicación.
 
 **Dos hosts DSH con el mismo `DSH_HOME`** — evita abrir la misma sesión en ambos;
 cierra el `dsh web` de la terminal o usa sesiones distintas.

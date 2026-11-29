@@ -4,6 +4,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  Tray,
   shell,
   session,
   nativeImage,
@@ -15,6 +16,7 @@ const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const readline = require('node:readline')
+const { resolveCloseAction, buildTrayMenuTemplate } = require('./tray.js')
 
 const APP_NAME = 'DeepSeek Harness'
 const APP_ID = 'deepseek-harness'
@@ -32,11 +34,15 @@ const startTimeout = Math.max(15, Number(process.env.DSH_DESKTOP_START_TIMEOUT |
 const debug = process.env.DSH_DESKTOP_DEBUG === '1'
 
 let win = null
+let tray = null
 let server = null
 let authUrl = ''
 let appOrigin = ''
 let quitting = false
 let ready = false
+let hiddenToTray = false
+let trayNotice = null
+let trayNoticeShown = false
 let startTimer = null
 let serverExitHandled = false
 let devtoolsOpened = false
@@ -233,6 +239,73 @@ function saveBounds() {
   } catch {}
 }
 
+function hideToTray() {
+  if (!win || win.isDestroyed()) return
+  hiddenToTray = true
+  win.hide()
+  log('ventana oculta en la bandeja')
+  notifyHidden()
+}
+
+function notifyHidden() {
+  if (trayNoticeShown) return
+  trayNoticeShown = true
+  if (!Notification.isSupported()) return
+  try {
+    trayNotice = new Notification({
+      title: APP_NAME,
+      body: 'La ventana se ocultó. DeepSeek Harness y sus tareas siguen ejecutándose en la bandeja del sistema.',
+      icon: iconPath,
+    })
+    trayNotice.on('click', () => showWindow())
+    trayNotice.on('close', () => { trayNotice = null })
+    trayNotice.show()
+  } catch (error) {
+    trayNotice = null
+    log('no se pudo mostrar el aviso de la bandeja: ' + error.message)
+  }
+}
+
+function showWindow() {
+  if (quitting) return
+  hiddenToTray = false
+  if (!win || win.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  log('ventana mostrada')
+}
+
+function requestQuit() {
+  if (quitting) return
+  log('cierre solicitado desde la bandeja')
+  app.quit()
+}
+
+function createTray() {
+  try {
+    const image = nativeImage.createFromPath(iconPath)
+    if (image.isEmpty()) throw new Error('no se encontró el icono ' + iconPath)
+    tray = new Tray(image)
+    tray.setToolTip(APP_NAME + ' — en ejecución')
+    tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate({
+      appName: APP_NAME,
+      onShow: showWindow,
+      onQuit: requestQuit,
+    })))
+    tray.on('click', showWindow)
+    tray.on('double-click', showWindow)
+    log('bandeja del sistema creada')
+  } catch (error) {
+    if (tray && !tray.isDestroyed()) tray.destroy()
+    tray = null
+    log('no se pudo crear la bandeja del sistema: ' + error.message)
+  }
+}
+
 function configureSession(browserSession) {
   const allowed = new Set([
     'clipboard-read',
@@ -272,7 +345,10 @@ function buildMenu() {
     {
       label: 'Archivo',
       submenu: [
-        { role: 'close', label: 'Cerrar ventana' },
+        {
+          role: 'close',
+          label: tray ? 'Ocultar ventana en la bandeja' : 'Cerrar ventana',
+        },
         { type: 'separator' },
         { role: 'quit', label: 'Salir' },
       ],
@@ -336,14 +412,21 @@ function buildMenu() {
 }
 
 function createWindow() {
+  if (win && !win.isDestroyed()) return win
   win = new BrowserWindow(windowOptions())
   win.setMenuBarVisibility(false)
   win.once('ready-to-show', () => {
-    if (quitting) return
+    if (quitting || hiddenToTray || !win || win.isDestroyed()) return
     win.show()
     win.focus()
   })
-  win.on('close', saveBounds)
+  win.on('close', (event) => {
+    saveBounds()
+    if (resolveCloseAction({ quitting, trayAvailable: Boolean(tray) }) === 'hide') {
+      event.preventDefault()
+      hideToTray()
+    }
+  })
   win.on('closed', () => {
     win = null
   })
@@ -375,6 +458,10 @@ function createWindow() {
       log(`did-fail-load ${code} ${description} ${redact(validatedURL)}`)
     }
   })
+  if (ready && authUrl) {
+    loadApp()
+    return
+  }
   win.loadFile(path.join(appDir, 'splash.html')).catch((error) => {
     log('no se pudo cargar el splash: ' + error.message)
   })
@@ -598,13 +685,12 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
+    showWindow()
   })
 
   app.on('window-all-closed', () => {
+    if (quitting) return
+    if (tray) return
     app.quit()
   })
 
@@ -625,7 +711,11 @@ if (!gotLock) {
     })
   })
 
-  app.on('will-quit', () => cleanupFiles())
+  app.on('will-quit', () => {
+    cleanupFiles()
+    if (tray && !tray.isDestroyed()) tray.destroy()
+    tray = null
+  })
 
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     process.on(signal, () => {
@@ -645,6 +735,7 @@ if (!gotLock) {
     .then(() => {
       configureSession(session.fromPartition('persist:' + APP_ID))
       cleanupStaleSession()
+      createTray()
       buildMenu()
       createWindow()
       startServer()

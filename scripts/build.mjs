@@ -19,6 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const target = path.join(root, 'dsh-desktop')
 const templatePath = path.join(root, 'src', 'launcher', 'dsh-desktop.in')
 const mainPath = path.join(root, 'src', 'electron', 'main.js')
+const trayPath = path.join(root, 'src', 'electron', 'tray.js')
 const splashPath = path.join(root, 'src', 'electron', 'splash.html')
 const packagePath = path.join(root, 'src', 'electron', 'package.json')
 const iconPath = path.join(root, 'assets', 'icon-192.png')
@@ -36,12 +37,14 @@ function insert(source, token, value, { stripTrailingNewline = true } = {}) {
 export function render() {
   const template = read(templatePath)
   const main = read(mainPath)
+  const tray = read(trayPath)
   const splash = read(splashPath)
   const packageJson = read(packagePath)
   const icon = readFileSync(iconPath)
 
   for (const [name, content] of [
     ['DSH_MAIN_JS', main],
+    ['DSH_TRAY_JS', tray],
     ['DSH_SPLASH_HTML', splash],
     ['DSH_PACKAGE_JSON', packageJson],
   ]) {
@@ -52,6 +55,7 @@ export function render() {
 
   let output = template
   output = insert(output, '@@DSH_MAIN_JS@@', main)
+  output = insert(output, '@@DSH_TRAY_JS@@', tray)
   output = insert(output, '@@DSH_SPLASH_HTML@@', splash)
   output = insert(output, '@@DSH_PACKAGE_JSON@@', packageJson)
   output = insert(output, '@@ICON_BASE64@@', icon.toString('base64'), {

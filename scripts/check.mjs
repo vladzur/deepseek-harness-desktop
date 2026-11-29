@@ -44,6 +44,7 @@ run(process.execPath, ['scripts/build.mjs', '--check'], 'el lanzador generado es
 run('bash', ['-n', 'dsh-desktop'], 'dsh-desktop tiene sintaxis bash válida')
 run('bash', ['-n', 'tests/smoke.sh'], 'tests/smoke.sh tiene sintaxis bash válida')
 run(process.execPath, ['--check', 'src/electron/main.js'], 'src/electron/main.js tiene sintaxis válida')
+run(process.execPath, ['--check', 'src/electron/tray.js'], 'src/electron/tray.js tiene sintaxis válida')
 run(process.execPath, ['--check', 'scripts/build.mjs'], 'scripts/build.mjs tiene sintaxis válida')
 run(process.execPath, ['--check', 'scripts/check.mjs'], 'scripts/check.mjs tiene sintaxis válida')
 

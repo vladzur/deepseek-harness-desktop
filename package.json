@@ -20,7 +20,8 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "smoke": "bash tests/smoke.sh",
-    "test": "npm run check"
+    "test": "npm run test:unit && npm run check",
+    "test:unit": "node --test tests/tray.test.js"
   },
   "keywords": [
     "deepseek",
