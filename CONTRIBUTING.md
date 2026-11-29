@@ -27,6 +27,7 @@ promesa.
 git clone git@github.com:vladzur/deepseek-harness-desktop.git
 cd deepseek-harness-desktop
 npm run build
+npm run test:unit
 npm run check
 ```
 
@@ -39,11 +40,13 @@ Node. `npm install` no es necesario para compilar.
 |---|---|
 | Lógica del lanzador bash, instalación, estado y diagnóstico | `src/launcher/dsh-desktop.in` |
 | Proceso principal de Electron, ventana, servidor, descargas, permisos | `src/electron/main.js` |
+| Política de cierre y menú de la bandeja | `src/electron/tray.js` |
 | Pantalla de inicio | `src/electron/splash.html` |
 | Manifiesto de la app Electron | `src/electron/package.json` |
 | Icono | `assets/icon-192.png` |
 | Build | `scripts/build.mjs` |
 | Comprobaciones | `scripts/check.mjs` |
+| Prueba unitaria de la bandeja | `tests/tray.test.js` |
 | Prueba de humo | `tests/smoke.sh` |
 
 **No edites `dsh-desktop` a mano.** Es el artefacto generado que se instala.
@@ -57,6 +60,9 @@ npm run build
 
 # comprobaciones estáticas
 npm run check
+
+# pruebas unitarias
+npm run test:unit
 
 # primera vez: runtime de Electron (o --install --no-runtime + DSH_DESKTOP_ELECTRON)
 ./dsh-desktop --install
@@ -89,11 +95,11 @@ Opciones útiles:
 
 `PAYLOAD_VERSION` (en `src/launcher/dsh-desktop.in`) controla si `--install`
 vuelve a extraer la ventana Electron. **Increméntalo siempre que cambies
-`main.js`, `splash.html`, `package.json` o el icono**, aunque no cambies
-`SCRIPT_VERSION`:
+`main.js`, `tray.js`, `splash.html`, `package.json` o el icono**, aunque no
+cambies `SCRIPT_VERSION`:
 
 ```bash
-PAYLOAD_VERSION="2"   # → 3, 4, ... al tocar el payload
+PAYLOAD_VERSION="3"   # → 4, 5, ... al tocar el payload
 ```
 
 Si no lo haces, las instalaciones existentes seguirán usando el payload viejo.
@@ -105,6 +111,7 @@ Antes de abrir un pull request:
 
 ```sh
 npm run build
+npm run test:unit
 npm run check
 # opcional, requiere npx/red y no toca ~/.dsh:
 npm run smoke
@@ -116,13 +123,15 @@ Pruebas manuales recomendadas para cambios de UI o de ciclo de vida:
 2. Copiar texto, adjuntar un archivo, arrastrar un archivo y descargar un log.
 3. Abrir un enlace externo (debe ir al navegador del sistema).
 4. Previsualizar PDF y Office.
-5. Cerrar la ventana y verificar que no quedan procesos (`--status`).
-6. Abrir dos veces: debe enfocar la misma ventana.
-7. `--doctor` sin problemas críticos.
-8. Si puedes, probar en X11 y Wayland.
+5. Cerrar la ventana: debe ocultarse y la instancia debe seguir viva (`--status`).
+6. Mostrar la ventana desde la bandeja y cerrar con «Cerrar DeepSeek Harness»;
+   no deben quedar procesos.
+7. Abrir dos veces: debe enfocar la misma ventana, aunque esté oculta.
+8. `--doctor` sin problemas críticos.
+9. Si puedes, probar en X11 y Wayland.
 
-La integración continua ejecuta solo `npm run build`, verifica que
-`dsh-desktop` esté actualizado y ejecuta `npm run check`.
+La integración continua ejecuta `npm run build`, verifica que `dsh-desktop` esté
+actualizado y ejecuta `npm run test:unit` y `npm run check`.
 
 ## Commits y pull requests
 

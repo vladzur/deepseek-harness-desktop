@@ -26,7 +26,7 @@ set +m
 APP_NAME="DeepSeek Harness"
 APP_ID="deepseek-harness"
 SCRIPT_VERSION="1.0.0"
-PAYLOAD_VERSION="2"
+PAYLOAD_VERSION="3"
 DEFAULT_ELECTRON_VERSION="45.4.1"
 DEFAULT_SPEC="@deepseek-ai/dsh"
 DEFAULT_START_TIMEOUT="180"
@@ -304,7 +304,7 @@ install_electron_runtime() {
 }
 
 # ---------------------------------------------------------------------------
-# Payload (Electron + splash + package.json) e icono
+# Payload (Electron + bandeja + splash + package.json) e icono
 # ---------------------------------------------------------------------------
 
 ensure_icon() {
@@ -329,6 +329,7 @@ extract_payload() {
   if [ ! -f "$marker" ]; then
     mkdir -p "$APP_DIR"
     write_main_js >"$APP_DIR/main.js"
+    write_tray_js >"$APP_DIR/tray.js"
     write_splash >"$APP_DIR/splash.html"
     write_package_json >"$APP_DIR/package.json"
     chmod 644 "$APP_DIR"/* 2>/dev/null || true
@@ -354,6 +355,12 @@ write_main_js() {
   cat <<'DSH_MAIN_JS'
 @@DSH_MAIN_JS@@
 DSH_MAIN_JS
+}
+
+write_tray_js() {
+  cat <<'DSH_TRAY_JS'
+@@DSH_TRAY_JS@@
+DSH_TRAY_JS
 }
 
 # ---------------------------------------------------------------------------

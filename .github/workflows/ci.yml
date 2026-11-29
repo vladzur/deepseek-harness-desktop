@@ -28,5 +28,8 @@ jobs:
       - name: Verificar que dsh-desktop está actualizado
         run: git diff --exit-code -- dsh-desktop
 
+      - name: Pruebas unitarias
+        run: npm run test:unit
+
       - name: Comprobaciones estáticas
         run: npm run check
